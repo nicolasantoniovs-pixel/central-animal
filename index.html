@@ -1,0 +1,290 @@
+
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Central Animal</title>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<style>
+*{box-sizing:border-box}
+body{margin:0;font-family:Arial,sans-serif;background:#f4f7f5;color:#24352c}
+header{background:#176b48;color:white;padding:25px 15px;text-align:center}
+header h1{margin:0;font-size:30px}
+nav{display:flex;justify-content:center;gap:10px;padding:15px;flex-wrap:wrap}
+button{background:#176b48;color:white;border:0;padding:12px 17px;border-radius:8px;cursor:pointer;font-weight:bold}
+button:hover{opacity:.85}
+button.sec{background:#52665b}
+button.danger{background:#b83232}
+main{max-width:950px;margin:auto;padding:15px}
+section{background:white;padding:18px;border-radius:12px;margin-bottom:18px;box-shadow:0 2px 8px #0001}
+input,textarea,select{width:100%;padding:12px;margin:7px 0 13px;border:1px solid #ccd5ce;border-radius:7px;font-size:15px}
+textarea{min-height:85px}
+label{font-weight:bold}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:15px}
+.anuncio{background:white;border-radius:12px;overflow:hidden;box-shadow:0 2px 8px #0002}
+.anuncio img{width:100%;height:210px;object-fit:cover;background:#e5e5e5}
+.anuncio .conteudo{padding:14px}
+.tag{display:inline-block;background:#e0f1e6;color:#176b48;padding:5px 9px;border-radius:20px;font-size:12px}
+.acoes{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
+.hidden{display:none!important}
+.msg{font-weight:bold;margin:10px 0}
+footer{text-align:center;padding:25px;color:#65756a}
+</style>
+</head>
+<body>
+
+<header>
+<h1>🐾 Central Animal</h1>
+<p>Conectando animais a novas famílias</p>
+</header>
+
+<nav>
+<button onclick="mostrarCategoria('todos')">Todos</button>
+<button onclick="mostrarCategoria('adocao')">Adoção</button>
+<button onclick="mostrarCategoria('desaparecidos')">Desaparecidos</button>
+</nav>
+
+<main>
+<section>
+<h2>🐶 Anúncios</h2>
+<div id="lista" class="grid">Carregando anúncios...</div>
+</section>
+
+<section id="loginArea">
+<h2>🔐 Área do administrador</h2>
+<form id="loginForm">
+<label>E-mail</label>
+<input id="email" type="email" required placeholder="Seu e-mail">
+<label>Senha</label>
+<input id="senha" type="password" required placeholder="Sua senha">
+<button type="submit">Entrar</button>
+</form>
+<p id="loginMessage" class="msg"></p>
+</section>
+
+<section id="panelArea" class="hidden">
+<h2>⚙️ Painel administrativo</h2>
+<p>Você está conectado como administrador.</p>
+
+<form id="postForm">
+<input type="hidden" id="editId">
+
+<label>Categoria</label>
+<select id="categoria" required>
+<option value="adocao">Adoção</option>
+<option value="desaparecidos">Animal desaparecido</option>
+</select>
+
+<label>Nome do animal</label>
+<input id="nome" required placeholder="Nome do animal">
+
+<label>Localização</label>
+<input id="local" placeholder="Cidade, bairro ou endereço">
+
+<label>Descrição</label>
+<textarea id="descricao" placeholder="Conte sobre o animal"></textarea>
+
+<label>Detalhes adicionais</label>
+<textarea id="detalhes" placeholder="Idade, sexo, características..."></textarea>
+
+<label>Contato</label>
+<input id="contato" placeholder="Telefone ou WhatsApp">
+
+<label>Foto</label>
+<input id="foto" type="file" accept="image/*">
+
+<button id="saveButton" type="submit">Publicar anúncio</button>
+<button type="button" class="sec" onclick="limparFormulario()">Limpar</button>
+</form>
+
+<p id="adminMessage" class="msg"></p>
+<h3>Gerenciar anúncios</h3>
+<div id="gerenciar"></div>
+<button class="danger" onclick="sair()">Sair da conta</button>
+</section>
+</main>
+
+<footer>Central Animal • Ajude um animal a encontrar seu lar ❤️</footer>
+
+<script>
+const SUPABASE_URL = "https://hzmavgcvgygbtnhbotap.supabase.co";
+const SUPABASE_KEY = "sb_publishable_iya-2hojRMGwDjZ3y9PduQ_kI0Y7cLo";
+const BUCKET = "animal-fotos";
+
+const db = window.supabase.createClient(SUPABASE_URL,SUPABASE_KEY);
+let categoriaAtual = "todos";
+let anuncios = [];
+let adminAtivo = false;
+
+function escapar(valor){
+ return String(valor || "").replace(/[&<>"']/g,c=>({
+ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"
+ }[c]));
+}
+
+async function carregarAnuncios(){
+ const lista=document.getElementById("lista");
+ lista.textContent="Carregando anúncios...";
+ const {data,error}=await db.from("posts").select("*").order("created_at",{ascending:false});
+ if(error){lista.textContent="Erro ao carregar: "+error.message;return;}
+ anuncios=data||[];
+ mostrarCategoria(categoriaAtual);
+ if(adminAtivo)carregarGerenciamento();
+}
+
+function mostrarCategoria(categoria){
+ categoriaAtual=categoria;
+ const lista=document.getElementById("lista");
+ const filtrados=categoria==="todos"?anuncios:anuncios.filter(a=>a.categoria===categoria);
+ lista.innerHTML="";
+ if(!filtrados.length){lista.textContent="Nenhum anúncio publicado ainda.";return;}
+ filtrados.forEach(a=>{
+  const artigo=document.createElement("article");
+  artigo.className="anuncio";
+  artigo.innerHTML=`
+   ${a.foto?`<img src="${escapar(a.foto)}" alt="Foto de ${escapar(a.nome)}">`:""}
+   <div class="conteudo">
+    <span class="tag">${a.categoria==="adocao"?"ADOÇÃO":"DESAPARECIDO"}</span>
+    <h3>${escapar(a.nome)}</h3>
+    <p><b>Local:</b> ${escapar(a.local)}</p>
+    <p>${escapar(a.descricao)}</p>
+    <p>${escapar(a.detalhes)}</p>
+    <p><b>Contato:</b> ${escapar(a.contato)}</p>
+   </div>`;
+  lista.appendChild(artigo);
+ });
+}
+
+document.getElementById("loginForm").addEventListener("submit",async e=>{
+ e.preventDefault();
+ const mensagem=document.getElementById("loginMessage");
+ mensagem.textContent="Verificando acesso...";
+ const email=document.getElementById("email").value.trim();
+ const senha=document.getElementById("senha").value;
+ const {error}=await db.auth.signInWithPassword({email,password:senha});
+ if(error){mensagem.textContent="Erro no login: "+error.message;return;}
+ await verificarAdmin();
+});
+
+async function verificarAdmin(){
+ const mensagem=document.getElementById("loginMessage");
+ mensagem.textContent="Verificando permissão...";
+ const {data,error}=await db.rpc("is_admin");
+ if(error){mensagem.textContent="Erro ao verificar administrador: "+error.message;await db.auth.signOut();return;}
+ if(data!==true){mensagem.textContent="Esta conta não tem permissão de administrador.";await db.auth.signOut();return;}
+ adminAtivo=true;
+ document.getElementById("loginArea").classList.add("hidden");
+ document.getElementById("panelArea").classList.remove("hidden");
+ mensagem.textContent="";
+ await carregarAnuncios();
+}
+
+async function verificarSessao(){
+ const {data,error}=await db.auth.getSession();
+ if(!error&&data.session)await verificarAdmin();
+}
+
+document.getElementById("postForm").addEventListener("submit",async e=>{
+ e.preventDefault();
+ if(!adminAtivo)return;
+ const mensagem=document.getElementById("adminMessage");
+ const botao=document.getElementById("saveButton");
+ mensagem.textContent="Salvando anúncio...";
+ botao.disabled=true;
+ try{
+  const id=document.getElementById("editId").value;
+  const antigo=id?anuncios.find(a=>String(a.id)===String(id)):null;
+  let fotoUrl=antigo?.foto||"";
+  const arquivo=document.getElementById("foto").files[0];
+  if(arquivo){
+   const extensao=arquivo.name.split(".").pop().toLowerCase();
+   const caminho=Date.now()+"-"+Math.random().toString(36).slice(2)+"."+extensao;
+   const {error:uploadError}=await db.storage.from(BUCKET).upload(caminho,arquivo);
+   if(uploadError)throw uploadError;
+   fotoUrl=db.storage.from(BUCKET).getPublicUrl(caminho).data.publicUrl;
+  }
+  const post={
+   categoria:document.getElementById("categoria").value,
+   nome:document.getElementById("nome").value.trim(),
+   local:document.getElementById("local").value.trim(),
+   descricao:document.getElementById("descricao").value.trim(),
+   detalhes:document.getElementById("detalhes").value.trim(),
+   contato:document.getElementById("contato").value.trim(),
+   foto:fotoUrl
+  };
+  const resultado=id?await db.from("posts").update(post).eq("id",id):await db.from("posts").insert(post);
+  if(resultado.error)throw resultado.error;
+  mensagem.textContent="Anúncio salvo com sucesso!";
+  limparFormulario();
+  await carregarAnuncios();
+ }catch(error){
+  mensagem.textContent="Erro: "+error.message;
+ }finally{botao.disabled=false;}
+});
+
+function limparFormulario(){
+ document.getElementById("postForm").reset();
+ document.getElementById("editId").value="";
+ document.getElementById("saveButton").textContent="Publicar anúncio";
+}
+
+async function carregarGerenciamento(){
+ const area=document.getElementById("gerenciar");
+ area.innerHTML="";
+ anuncios.forEach(a=>{
+  const item=document.createElement("div");
+  item.style.padding="12px";
+  item.style.borderBottom="1px solid #ddd";
+  const titulo=document.createElement("b");
+  titulo.textContent=a.nome+" — "+a.categoria;
+  const editar=document.createElement("button");
+  editar.textContent="Editar";
+  editar.style.margin="8px";
+  editar.onclick=()=>editarAnuncio(a.id);
+  const excluir=document.createElement("button");
+  excluir.textContent="Excluir";
+  excluir.className="danger";
+  excluir.onclick=()=>excluirAnuncio(a.id);
+  item.append(titulo,editar,excluir);
+  area.appendChild(item);
+ });
+}
+
+function editarAnuncio(id){
+ const a=anuncios.find(x=>String(x.id)===String(id));
+ if(!a)return;
+ document.getElementById("editId").value=a.id;
+ document.getElementById("categoria").value=a.categoria;
+ document.getElementById("nome").value=a.nome||"";
+ document.getElementById("local").value=a.local||"";
+ document.getElementById("descricao").value=a.descricao||"";
+ document.getElementById("detalhes").value=a.detalhes||"";
+ document.getElementById("contato").value=a.contato||"";
+ document.getElementById("foto").value="";
+ document.getElementById("saveButton").textContent="Salvar alterações";
+ document.getElementById("postForm").scrollIntoView({behavior:"smooth"});
+}
+
+async function excluirAnuncio(id){
+ if(!confirm("Tem certeza que deseja excluir este anúncio?"))return;
+ const {error}=await db.from("posts").delete().eq("id",id);
+ if(error){alert("Erro ao excluir: "+error.message);return;}
+ alert("Anúncio excluído!");
+ await carregarAnuncios();
+}
+
+async function sair(){
+ await db.auth.signOut();
+ adminAtivo=false;
+ document.getElementById("panelArea").classList.add("hidden");
+ document.getElementById("loginArea").classList.remove("hidden");
+ document.getElementById("loginForm").reset();
+ document.getElementById("loginMessage").textContent="Você saiu da conta.";
+}
+
+carregarAnuncios();
+verificarSessao();
+</script>
+</body>
+</html>
